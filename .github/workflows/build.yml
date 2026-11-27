@@ -1,0 +1,50 @@
+# Builds SoundKeeper64.exe from the source in this repository on GitHub's
+# Windows servers. Nothing is downloaded except GitHub's own checkout and
+# MSBuild setup actions. The finished exe is attached to the run as an
+# artifact named "SoundKeeper64".
+
+name: Build
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Release x64
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $ver = & $vswhere -latest -property installationVersion
+          Write-Host "Visual Studio version: $ver"
+          $major = [int]($ver.Split('.')[0])
+          if ($major -ge 18) { $toolset = 'v145' } else { $toolset = 'v143' }
+          Write-Host "Using platform toolset: $toolset"
+          msbuild SoundKeeper.vcxproj /m /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=$toolset "/p:SolutionDir=$PWD\"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem Bin
+
+      - name: SHA-256 of the exe
+        shell: pwsh
+        run: Get-FileHash Bin\SoundKeeper64.exe -Algorithm SHA256 | Format-List
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoundKeeper64
+          path: Bin/SoundKeeper64.exe
+          if-no-files-found: error
